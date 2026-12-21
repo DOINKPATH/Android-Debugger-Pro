@@ -42,10 +42,12 @@ if phonekit_dev_up; then
   exit 0
 fi
 
-# Optional Android 11+ pairing. Pairing code stays in the local environment.
+# Optional Android 11+ pairing. adb pair currently requires the code as an argument;
+# clear it from this process immediately afterwards.
 if [ -n "$PHONE_IP" ] && [ -n "$ADB_PAIR_PORT" ] && [ -n "$ADB_PAIR_CODE" ]; then
   say "Pairing wireless ADB on the configured host/port."
   adb pair "$PHONE_IP:$ADB_PAIR_PORT" "$ADB_PAIR_CODE" >/dev/null 2>&1 || warn "Wireless pairing failed. Check ADB_PAIR_PORT and the code on the phone."
+  unset ADB_PAIR_CODE
 fi
 
 # 2) Try device on the phone side: Bluetooth first, then plain Wi-Fi.
@@ -57,18 +59,23 @@ elif command -v bluetoothctl >/dev/null; then
   bluetoothctl info "$BT_DEVICE_ADDR" | grep -q "Connected: yes" && BT_OK=1
 fi
 
-try() { # try <label> <ip>
-  if adb connect "$2:$ADB_PORT" 2>&1 | grep -qi 'connected'; then
-    say "Connected over $1"
-    show_target
-    return 0
+try() { # try <label> <ip> [port]
+  local port="${3:-$ADB_PORT}"
+  if adb connect "$2:$port" 2>&1 | grep -qi 'connected'; then
+    PHONE_IP="$2"
+    ADB_PORT="$port"
+    if phonekit_dev_up; then
+      say "Connected over $1"
+      show_target
+      return 0
+    fi
   fi
   return 1
 }
 
-# Bluetooth tunnelled IP (assumes the host talking to phone over PANU gets a link-local)
+# Bluetooth PAN peer address, not this laptop's bnep0 address.
 if [ "$BT_OK" = 1 ]; then
-  bt_ip="$(ip -o -4 addr show bnep0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+  bt_ip="$(phonekit_bt_peer_ip || true)"
   [ -n "${bt_ip:-}" ] && try "Bluetooth ($PHONE_NAME)" "$bt_ip" && exit 0
   try "Bluetooth (manual)" "169.254.0.1" && exit 0
 fi
@@ -87,7 +94,7 @@ if adb mdns services >/dev/null 2>&1; then
     if [ -z "$host" ] || [ -z "$port" ]; then
       continue
     fi
-    ADB_PORT="$port" try "mDNS" "$host" && exit 0
+    try "mDNS" "$host" "$port" && exit 0
   done < <(adb mdns services 2>/dev/null | awk 'NF >= 3 { print $1, $2, $3 }')
 fi
 

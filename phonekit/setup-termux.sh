@@ -112,4 +112,4 @@ echo "  gpg        $(gpg --version 2>/dev/null | head -1 || echo 'not installed'
 
 STEP "13. DONE"
 echo '  Next (on phone):  phonesrv live        # or: phonesrv watch (resilient)'
-echo '  Next (laptop):    ./adbr && ./ssh2termux && ./magctl status'
+echo '  Next (laptop):    ./adbr --detach && ./ssh2termux && ./magctl status'

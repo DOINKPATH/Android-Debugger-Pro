@@ -55,10 +55,10 @@ cmd_status() {
   phonekit_adb shell getprop ro.build.version.sdk 2>/dev/null | sed 's/^/sdk: /'
   echo "== battery =="
   phonekit_adb shell dumpsys battery 2>/dev/null | awk '/level:|status:|powered:/ { print }'
-  echo "== reverse tunnel =="
-  phonekit_adb reverse --list 2>/dev/null || echo "(none)"
+  echo "== forward tunnel =="
+  phonekit_adb forward --list 2>/dev/null | awk '{ $1="[serial]"; print }' || echo "(none)"
   echo "== termux ssh =="
-  if ssh -o BatchMode=yes -o ConnectTimeout=2 -p "${ADB_LOCAL_PORT:-5022}" termux@127.0.0.1 true 2>/dev/null; then
+  if ssh -o BatchMode=yes -o ConnectTimeout=2 -p "${ADB_LOCAL_PORT:-5022}" "$(phonekit_ssh_user "")@127.0.0.1" true 2>/dev/null; then
     echo "ssh: reachable on localhost:${ADB_LOCAL_PORT:-5022}"
   else
     echo "ssh: not reachable (run ./adbr --detach && start Termux sshd)"
@@ -97,6 +97,7 @@ cmd_logcat() {
     local out
     out="$(phonekit_capture_dir)/logcat-$(stamp).txt"
     phonekit_adb logcat "${args[@]}" | phonekit_redact > "$out"
+    chmod 600 "$out"
     echo "saved $out"
   else
     phonekit_adb logcat "${args[@]}"
@@ -127,7 +128,9 @@ cmd_dumpsys() {
 cmd_screenshot() {
   need_device
   local out="${1:-$(phonekit_capture_dir)/screenshot-$(stamp).png}"
+  mkdir -p "$(dirname "$out")"
   phonekit_adb exec-out screencap -p > "$out"
+  chmod 600 "$out"
   echo "saved $out"
 }
 
@@ -135,10 +138,13 @@ cmd_screenrecord() {
   need_device
   local out="${1:-$(phonekit_capture_dir)/screenrecord-$(stamp).mp4}"
   local seconds="${2:-10}"
-  local remote="/sdcard/phonekit-screenrecord.mp4"
+  local remote
+  remote="/sdcard/phonekit-screenrecord-$$-$(stamp).mp4"
+  mkdir -p "$(dirname "$out")"
   phonekit_adb shell screenrecord --time-limit "$seconds" "$remote"
   phonekit_adb pull "$remote" "$out" >/dev/null
   phonekit_adb shell rm -f "$remote" >/dev/null 2>&1 || true
+  chmod 600 "$out"
   echo "saved $out"
 }
 

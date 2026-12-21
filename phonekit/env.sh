@@ -9,6 +9,7 @@
 #   ADB_PORT         Wireless ADB port (default 5555)
 #   ADB_PAIR_PORT    Android 11+ wireless pairing port (optional)
 #   ADB_PAIR_CODE    Android 11+ wireless pairing code (optional, local only)
+#   TERMUX_SSH_USER  Termux SSH username (default: termux)
 #
 # Legacy aliases still accepted: ADB_TARGET -> ANDROID_SERIAL, PHONE_BT_ADDR -> BT_DEVICE_ADDR
 
@@ -40,3 +41,4 @@ ADB_PORT="${ADB_PORT:-5555}"
 ADB_PAIR_PORT="${ADB_PAIR_PORT:-}"
 ADB_PAIR_CODE="${ADB_PAIR_CODE:-}"
 CAPTURE_DIR="${CAPTURE_DIR:-}"
+TERMUX_SSH_USER="${TERMUX_SSH_USER:-termux}"

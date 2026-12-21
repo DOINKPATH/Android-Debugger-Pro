@@ -75,12 +75,12 @@ Or run the bundled one-shot: `bash setup-termux.sh` (installs the above + ssh ke
 
 **Create the tunnel (laptop):**
 ```bash
-./adbr                 # foreground reverse tunnel: 127.0.0.1:5022 -> Termux sshd :8022; Ctrl-C removes it
+./adbr                 # foreground forward tunnel: 127.0.0.1:5022 -> Termux sshd :8022; Ctrl-C removes it
 ./adbr --detach        # create the mapping and return
 ```
 **Login (laptop → phone):**
 ```bash
-./ssh2termux           # auto-spawns the tunnel, then: ssh -p 5022 termux@127.0.0.1
+./ssh2termux           # auto-spawns the tunnel, then: ssh -p 5022 "$TERMUX_SSH_USER"@127.0.0.1
 ```
 
 **Phone → laptop (both ways):** add your laptop key to Termux, and Termux's pubkey to laptop `~/.ssh/authorized_keys`:
@@ -158,7 +158,7 @@ Kali on the Pi is separate ARM work (`rpi-imager`/`kali-arm`). The Pi isn't in t
 
 ## 9. Rollback / uninstall / safety
 
-- Undo the tunnel: Ctrl-C on `adbr` (this removes the reverse mapping); or `adb reverse --remove tcp:5022`; `adb disconnect --all`.
+- Undo the tunnel: Ctrl-C on `adbr` (this removes the forward mapping); or `adb forward --remove tcp:5022`; `adb disconnect --all`.
 - Termux uninstall: phone Settings → Apps → Termux → Uninstall (wipes its data dir).
 - Any post-unlock flash revert: always re-flash the *other* (healthy) slot, then `fastboot reboot`.
 
@@ -211,7 +211,7 @@ Run inside Termux. Modes:
 - **`phonesrv status`** — uptime, listeners, tmux, battery, toolchain versions, radio state.
 - **`phonesrv airplane-off`** — restores radios after DARK.
 
-**Laptop-side resilience — `srvwatch`** `[LIVE]`: loop that repairs the ADB link (USB → `PHONE_IP:5555` → Bluetooth bnep0), re-establishes the `adb reverse` tunnel, exponential backoff on loss (`SRVWATCH_INTERVAL=15`, `PHONE_IP=x.x.x.x ./srvwatch`, `--once` for cron). Pair `srvwatch` (laptop) + `phonesrv watch` (phone) = connection-loss-proof stack.
+**Laptop-side resilience — `srvwatch`** `[LIVE]`: loop that repairs the ADB link (USB → `PHONE_IP` → Bluetooth PAN peer → mDNS / LAN neighbors), re-establishes the `adb forward` tunnel, exponential backoff on loss (`SRVWATCH_INTERVAL=15`, `PHONE_IP=x.x.x.x ./srvwatch`, `--once` for cron). Pair `srvwatch` (laptop) + `phonesrv watch` (phone) = connection-loss-proof stack.
 
 **Boot persistence:** copy `kali-boot` to `~/.termux/boot/kali-boot` (Termux:Boot add-on) to auto-start sshd + tmux Kali on phone boot.
 

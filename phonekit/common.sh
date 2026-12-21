@@ -7,26 +7,49 @@ phonekit_in_termux() {
   return 1
 }
 
-phonekit_adb() {
+phonekit_device_listed() {
+  local serial="$1"
+  adb devices 2>/dev/null | awk -v serial="$serial" '
+    NR > 1 && $1 == serial && $2 == "device" { found = 1 }
+    END { exit !found }
+  '
+}
+
+phonekit_selected_serial() {
+  local endpoint=""
+  if [ -n "${ANDROID_SERIAL:-}" ] && phonekit_device_listed "$ANDROID_SERIAL"; then
+    printf '%s\n' "$ANDROID_SERIAL"
+    return 0
+  fi
+  if [ -n "${PHONE_IP:-}" ]; then
+    endpoint="${PHONE_IP}:${ADB_PORT:-5555}"
+    if phonekit_device_listed "$endpoint"; then
+      printf '%s\n' "$endpoint"
+      return 0
+    fi
+  fi
   if [ -n "${ANDROID_SERIAL:-}" ]; then
-    command adb -s "$ANDROID_SERIAL" "$@"
+    return 0
+  fi
+  adb devices 2>/dev/null | awk '
+    NR > 1 && $2 == "device" { print $1; exit }
+  '
+}
+
+phonekit_adb() {
+  local serial
+  serial="$(phonekit_selected_serial)"
+  if [ -n "$serial" ]; then
+    command adb -s "$serial" "$@"
   else
     command adb "$@"
   fi
 }
 
 phonekit_dev_up() {
-  if [ -n "${ANDROID_SERIAL:-}" ]; then
-    adb devices 2>/dev/null | awk -v serial="$ANDROID_SERIAL" '
-      NR > 1 && $1 == serial && $2 == "device" { found = 1 }
-      END { exit !found }
-    '
-  else
-    adb devices 2>/dev/null | awk '
-      NR > 1 && $2 == "device" { found = 1 }
-      END { exit !found }
-    '
-  fi
+  local serial
+  serial="$(phonekit_selected_serial)"
+  [ -n "$serial" ]
 }
 
 phonekit_require_device() {
@@ -60,12 +83,25 @@ phonekit_lan_candidates() {
   done
 }
 
+phonekit_bt_peer_ip() {
+  local self peer
+  self="$(ip -o -4 addr show bnep0 2>/dev/null | awk '{ print $4 }' | cut -d/ -f1)"
+  peer="$(ip -o -4 neigh show dev bnep0 2>/dev/null | awk '
+    $NF == "REACHABLE" || $NF == "DELAY" || $NF == "STALE" || $NF == "PROBE" { print $1; exit }
+  ')"
+  if [ -n "$peer" ] && [ "$peer" != "$self" ]; then
+    printf '%s\n' "$peer"
+    return 0
+  fi
+  return 1
+}
+
 phonekit_redact() {
   # Strip ADB serials, Bluetooth MACs, and wireless endpoints from text.
   sed -E \
     -e 's/([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}/[bt-addr]/g' \
     -e 's/\b[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]{2,5}\b/[adb-endpoint]/g' \
-    -e 's/\b[A-Z0-9]{8,20}\b/[id]/g'
+    -e 's/\b[A-Za-z0-9._:-]{6,64}\b/[id]/g'
 }
 
 phonekit_capture_dir() {
@@ -73,5 +109,10 @@ phonekit_capture_dir() {
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   dir="${CAPTURE_DIR:-$root/captures}"
   mkdir -p "$dir"
+  chmod 700 "$dir"
   printf '%s\n' "$dir"
+}
+
+phonekit_ssh_user() {
+  printf '%s\n' "${TERMUX_SSH_USER:-${1:-termux}}"
 }

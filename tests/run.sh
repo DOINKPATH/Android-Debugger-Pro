@@ -11,6 +11,7 @@ export PATH="$FAKEBIN:$PATH"
 export HOME="$FAKEBIN/home"
 mkdir -p "$HOME"
 export ANDROID_SERIAL="TESTSERIAL01"
+export PHONEKIT_FAKE_ADB_FORWARD_FILE="$FAKEBIN/forward"
 unset BT_DEVICE_ADDR PHONE_IP ADB_PAIR_CODE || true
 
 pass=0
@@ -27,13 +28,35 @@ assert() {
   fi
 }
 
-assert "dbg help" "$ROOT/phonekit/dbg" --help
+assert_output() {
+  local name="$1" needle="$2"
+  shift 2
+  local out
+  if out="$("$@" 2>&1)" && printf '%s\n' "$out" | grep -q "$needle"; then
+    echo "PASS $name"
+    pass=$((pass + 1))
+  else
+    echo "FAIL $name"
+    fail=$((fail + 1))
+  fi
+}
+
+assert_output "dbg help" "usage: dbg" "$ROOT/phonekit/dbg" --help
 assert "flash-safe refuses" bash -c "! '$ROOT/phonekit/flash-safe'"
 assert "adbw sees configured device" "$ROOT/phonekit/adbw"
-assert "status runs" "$ROOT/phonekit/status"
-assert "dbg logcat" "$ROOT/phonekit/dbg" logcat --lines 5
+assert_output "status runs" "adb state: device" "$ROOT/phonekit/status"
+assert_output "dbg logcat" "fake-log line" "$ROOT/phonekit/dbg" logcat --lines 5
 assert "adbr detach" "$ROOT/phonekit/adbr" --detach
+assert "adbr detach installs mapping" grep -q "tcp:5022 tcp:8022" "$PHONEKIT_FAKE_ADB_FORWARD_FILE"
 assert "srvwatch once succeeds when device is up" "$ROOT/phonekit/srvwatch" --once
+
+ANDROID_SERIAL="OTHERSERIAL99"
+export ANDROID_SERIAL
+PHONEKIT_FAKE_ADB_STATE=device
+export PHONEKIT_FAKE_ADB_STATE
+assert "adbw fails when configured serial differs" bash -c "! '$ROOT/phonekit/adbw'"
+ANDROID_SERIAL="TESTSERIAL01"
+export ANDROID_SERIAL
 
 PHONEKIT_FAKE_ADB_STATE=none
 export PHONEKIT_FAKE_ADB_STATE

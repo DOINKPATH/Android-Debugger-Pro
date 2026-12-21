@@ -12,7 +12,7 @@ cp ../.env.example ../.env  # then set ANDROID_SERIAL / PHONE_IP / BT_DEVICE_ADD
 ./adbw                      # USB -> wireless ADB to the phone
 ./status                    # link, battery, tunnel, Termux SSH
 ./dbg logcat --lines 100    # recent logs
-./ssh2termux                # ssh into Termux over adb reverse tunnel
+./ssh2termux                # ssh into Termux over adb forward tunnel
 ./magctl status             # read-only probe of Magisk/root/boot state (safe now)
 ```
 
@@ -23,7 +23,7 @@ Device serials and Bluetooth addresses stay in a local `.env` (see repo-root `.e
 |---|---|
 | `env.sh` / `common.sh` | load local `.env` and shared ADB helpers |
 | `adbw` | wire USB/wireless/BT ADB to the phone |
-| `adbr` | foreground `adb reverse` bridge; `--detach` for scripts |
+| `adbr` | foreground `adb forward` bridge; `--detach` for scripts |
 | `ssh2termux` | drop into Termux over the bridge (key auth) |
 | `status` / `dbg` | debugger commands: status, logcat, bugreport, dumpsys, screenshot, screenrecord, pkg |
 | `magctl` | Magisk control wrapper — read-only now, full actions post-unlock; runs over ADB or locally in Termux |
@@ -47,11 +47,11 @@ Saved text captures are redacted and written under `captures/`.
 ## The both-ways link (how it works)
 ```
 laptop  --adb(USB/wifi)-->  phone (Android Debug Bridge)
-laptop  --ssh--tunnel-->    phone Termux sshd      (adb reverse tcp:5022:8022)
+laptop  --ssh--tunnel-->    phone Termux sshd      (adb forward tcp:5022:8022)
 laptop  <--ssh--           phone Termux            (Termux ssh's back to laptop with shared key)
 ```
 
-`./adbr` stays in the foreground until Ctrl-C, then removes the reverse mapping. `./ssh2termux` uses `./adbr --detach`.
+`./adbr` stays in the foreground until Ctrl-C, then removes the forward mapping. `./ssh2termux` uses `./adbr --detach`.
 
 ## The phone as a mobile server — `phonesrv` (run inside Termux)
 | Mode | What it does |

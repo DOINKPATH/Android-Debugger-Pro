@@ -40,25 +40,54 @@ repair(){
   elif command -v bluetoothctl >/dev/null; then
     bluetoothctl connect "$BT_DEVICE_ADDR" >/dev/null 2>&1 || true
     sleep 2
-    bt_ip="$(ip -o -4 addr show bnep0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+    bt_ip="$(phonekit_bt_peer_ip || true)"
     if [ -n "${bt_ip:-}" ] && adb connect "$bt_ip:$ADB_PORT" 2>&1 | grep -qi connected && phonekit_dev_up; then
       log "link: bluetooth bridge reconnected"; return 0
     fi
+    if adb connect "169.254.0.1:$ADB_PORT" 2>&1 | grep -qi connected && phonekit_dev_up; then
+      log "link: bluetooth fallback reconnected"; return 0
+    fi
   fi
+  if adb mdns services >/dev/null 2>&1; then
+    while read -r _svc _proto endpoint; do
+      [ -n "${endpoint:-}" ] || continue
+      if adb connect "$endpoint" 2>&1 | grep -qi connected && phonekit_dev_up; then
+        log "link: mdns endpoint reconnected"; return 0
+      fi
+    done < <(adb mdns services 2>/dev/null | awk 'NF >= 3 { print $3 }')
+  fi
+  while read -r host; do
+    [ -n "$host" ] || continue
+    if adb connect "$host:$ADB_PORT" 2>&1 | grep -qi connected && phonekit_dev_up; then
+      log "link: lan neighbor reconnected"; return 0
+    fi
+  done < <(phonekit_lan_candidates)
   phonekit_adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   return 1
 }
 
 tunnel(){
-  phonekit_adb reverse --list 2>/dev/null | grep -q "tcp:5022" || phonekit_adb reverse tcp:5022 tcp:8022 >/dev/null 2>&1
+  if phonekit_adb forward --list 2>/dev/null | grep -q "tcp:5022"; then
+    return 0
+  fi
+  phonekit_adb forward tcp:5022 tcp:8022 >/dev/null
 }
 
 interval="${SRVWATCH_INTERVAL:-15}"; backoff=1
 log "srvwatch started (interval ${interval}s, phone_ip=$([ -n "$PHONE_IP" ] && echo set || echo auto))"
 while :; do
   if repair; then
-    backoff=1; tunnel
-    log 'watch: link OK, tunnel ensured'
+    backoff=1
+    if tunnel; then
+      log 'watch: link OK, tunnel ensured'
+    else
+      log 'watch: link OK, tunnel failed'
+      if [ "$ONCE" = 1 ]; then
+        exit 1
+      fi
+      sleep "$interval"
+      continue
+    fi
   else
     if [ "$ONCE" = 1 ]; then
       log 'watch: link DOWN - --once exiting'

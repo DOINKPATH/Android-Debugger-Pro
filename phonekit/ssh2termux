@@ -14,7 +14,7 @@ if [ -f "$SCRIPT_DIR/common.sh" ]; then
   . "$SCRIPT_DIR/common.sh"
 fi
 
-USER="${1:-termux}"
+USER="$(phonekit_ssh_user "${1:-}")"
 LOCAL="${ADB_LOCAL_PORT:-5022}"
 
 phonekit_require_device "Run: ./adbw" || exit 1
