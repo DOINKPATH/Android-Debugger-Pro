@@ -12,7 +12,12 @@ ARCH="$(uname -m)"
 command -v pkg >/dev/null || { echo 'ERROR: run inside Termux (pkg not found)' >&2; exit 1; }
 
 STEP "0. Environment: arch=$ARCH  android=$(getprop ro.build.version.release 2>/dev/null || echo '?')"
-pkg update -y; pkg upgrade -y || true
+pkg update -y
+if [ "${SKIP_HEAVY:-0}" = 1 ]; then
+  echo '  SKIP_HEAVY=1: skipping pkg upgrade and later heavy toolchains'
+else
+  pkg upgrade -y || true
+fi
 
 STEP "1. Multi-repo source.list: main + x11 + root + science + game + unstable"
 pkg install -y x11-repo root-repo science-repo game-repo unstable-repo 2>/dev/null || true
@@ -23,16 +28,28 @@ pkg install -y coreutils findutils gawk sed which tar gzip xz-utils zip unzip p7
   curl wget aria2 rsync git jq xxd file less nano vim tmux fzf ripgrep bat htop btop tree 2>/dev/null || true
 
 STEP "3. Compilers & build toolchain (C/C++/make/cmake/binutils/gdb)"
-pkg install -y clang make cmake ninja binutils pkg-config autoconf automake m4 libtool \
-  bison flex gdb strace lld mold 2>/dev/null || true
+if [ "${SKIP_HEAVY:-0}" = 1 ]; then
+  pkg install -y clang make cmake ninja binutils pkg-config 2>/dev/null || true
+else
+  pkg install -y clang make cmake ninja binutils pkg-config autoconf automake m4 libtool \
+    bison flex gdb strace lld mold 2>/dev/null || true
+fi
 
 STEP "4. Programming & scripting languages"
-pkg install -y python python-pip python-numpy nodejs-lts ruby php perl lua54 golang rust 2>/dev/null || true
+if [ "${SKIP_HEAVY:-0}" = 1 ]; then
+  pkg install -y python python-pip python-numpy nodejs-lts 2>/dev/null || true
+else
+  pkg install -y python python-pip python-numpy nodejs-lts ruby php perl lua54 golang rust 2>/dev/null || true
+fi
 
 STEP "5. SDK / NDK / JDK / JRE (OpenJDK)"
-JDK_VER="${JDK:-17}"
-pkg install -y "openjdk-${JDK_VER}" 2>/dev/null || pkg install -y openjdk-17 || true
-if [ "${NDK:-0}" = 1 ]; then STEP '5b. Android NDK (heavy)'; pkg install -y android-ndk ndk-multilib 2>/dev/null || true; else echo '  (set NDK=1 to install android-ndk ~1.5GB)'; fi
+if [ "${SKIP_HEAVY:-0}" = 1 ]; then
+  echo '  SKIP_HEAVY=1: skipping OpenJDK and NDK'
+else
+  JDK_VER="${JDK:-17}"
+  pkg install -y "openjdk-${JDK_VER}" 2>/dev/null || pkg install -y openjdk-17 || true
+  if [ "${NDK:-0}" = 1 ]; then STEP '5b. Android NDK (heavy)'; pkg install -y android-ndk ndk-multilib 2>/dev/null || true; else echo '  (set NDK=1 to install android-ndk ~1.5GB)'; fi
+fi
 
 STEP "6. Servers & network"
 pkg install -y openssh rsync sqlite nginx 2>/dev/null || true
@@ -43,7 +60,9 @@ pkg install -y openssl-tool gnupg age qrencode 2>/dev/null || true
 STEP "8. AI / Machine Learning (pip)"
 python3 -m pip install --upgrade pip 2>/dev/null || true
 python3 -m pip install numpy 2>/dev/null || true
-if [ "${ML:-0}" = 1 ]; then
+if [ "${SKIP_HEAVY:-0}" = 1 ]; then
+  echo '  SKIP_HEAVY=1: skipping optional ML packages'
+elif [ "${ML:-0}" = 1 ]; then
   python3 -m pip install scipy pandas matplotlib 2>/dev/null || true
   python3 -m pip install torch torchvision 2>/dev/null || echo '  (torch build may fail on some arches)'
 else
