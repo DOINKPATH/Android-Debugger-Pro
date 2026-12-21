@@ -1,0 +1,4 @@
+# Local device identifiers — never commit real serials or Bluetooth addresses
+.env
+.env.local
+.env.*.local

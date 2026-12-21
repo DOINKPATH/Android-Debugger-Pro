@@ -8,14 +8,18 @@ Safe, KDE-free tooling to link your **TCL 50 XL NXTPAPER 5G (T704V / Ruby_TF, An
 ## Quick start
 ```bash
 # on the Kali laptop
+cp ../.env.example ../.env  # then set ANDROID_SERIAL / BT_DEVICE_ADDR in .env
 ./adbw                      # USB -> wireless ADB to the phone
 ./ssh2termux                # ssh into Termux over adb reverse tunnel
 ./magctl status             # read-only probe of Magisk/root/boot state (safe now)
 ```
 
+Device serials and Bluetooth addresses stay in a local `.env` (see repo-root `.env.example`). Do not commit real hardware identifiers.
+
 ## Files
 | Script | Purpose |
 |---|---|
+| `env.sh` | load local `.env` (`ANDROID_SERIAL`, `BT_DEVICE_ADDR`, …) |
 | `adbw` | wire USB/wireless/BT ADB to the phone |
 | `adbr` | `adb reverse tcp` bridge: laptop ↔ Termux sshd |
 | `ssh2termux` | drop into Termux over the bridge (key auth) |
