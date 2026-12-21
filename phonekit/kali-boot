@@ -3,7 +3,7 @@
 # Runs: tmux session 'kali' -> proot-distro login kali -> tmux + sshd
 # Works WITHOUT root (proot), so safe on a locked bootloader.
 # Install as a boot hook (Termux:Boot / termux-wake-lock):
-#   cp kali-boot.sh ~/.termux/boot/kali-boot.sh && chmod +x ~/.termux/boot/kali-boot.sh
+#   cp kali-boot ~/.termux/boot/kali-boot && chmod +x ~/.termux/boot/kali-boot
 set -euo pipefail
 
 LOG=~/.termux/boot/kali-boot.log

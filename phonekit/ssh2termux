@@ -9,22 +9,36 @@ if [ -f "$SCRIPT_DIR/env.sh" ]; then
   # shellcheck source=env.sh
   . "$SCRIPT_DIR/env.sh"
 fi
-
-USER="${1:-termux}"
-LOCAL="${ADB_LOCAL_PORT:-5022}"
-
-if ! adb devices | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; then
-  echo "No ADB device. Run: ./adbw" >&2; exit 1
+if [ -f "$SCRIPT_DIR/common.sh" ]; then
+  # shellcheck source=common.sh
+  . "$SCRIPT_DIR/common.sh"
 fi
 
-# Make sure the tunnel is up (spawn if not).
-if ! ssh -o BatchMode=yes -o ConnectTimeout=3 -p "$LOCAL" "${USER}@127.0.0.1" true 2>/dev/null; then
-  ( adbr "$LOCAL" 8022 >/dev/null 2>&1 & )
-  sleep 2
+USER="$(phonekit_ssh_user "${1:-}")"
+LOCAL="${ADB_LOCAL_PORT:-5022}"
+
+phonekit_require_device "Run: ./adbw" || exit 1
+
+ssh_ready() {
+  ssh -o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=accept-new \
+    -p "$LOCAL" "${USER}@127.0.0.1" true 2>/dev/null
+}
+
+if ! ssh_ready; then
+  "$SCRIPT_DIR/adbr" --detach "$LOCAL" 8022 >/dev/null
   for _ in $(seq 1 12); do
-    if ssh -o BatchMode=yes -o ConnectTimeout=2 -p "$LOCAL" "${USER}@127.0.0.1" true 2>/dev/null; then break; fi
+    if ssh_ready; then
+      break
+    fi
     sleep 2
   done
 fi
 
-exec ssh -o ControlMaster=no -p "$LOCAL" "${USER}@127.0.0.1"
+if ! ssh_ready; then
+  echo "Termux SSH is not reachable on 127.0.0.1:$LOCAL." >&2
+  echo "On the phone, start sshd and install the laptop key in ~/.ssh/authorized_keys." >&2
+  echo "Then re-run ./adbr --detach && ./ssh2termux" >&2
+  exit 1
+fi
+
+exec ssh -o ControlMaster=no -o StrictHostKeyChecking=accept-new -p "$LOCAL" "${USER}@127.0.0.1"

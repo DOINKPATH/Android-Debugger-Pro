@@ -8,12 +8,18 @@ if [ -f "$SCRIPT_DIR/env.sh" ]; then
   # shellcheck source=env.sh
   . "$SCRIPT_DIR/env.sh"
 fi
+if [ -f "$SCRIPT_DIR/common.sh" ]; then
+  # shellcheck source=common.sh
+  . "$SCRIPT_DIR/common.sh"
+fi
 
 # --- config (override via env / .env) ---
 PHONE_NAME="${PHONE_NAME:-TCL 50 XL NXTPAPER 5G}"
 BT_DEVICE_ADDR="${BT_DEVICE_ADDR:-${PHONE_BT_ADDR:-}}"
 PHONE_IP="${PHONE_IP:-}"
 ADB_PORT="${ADB_PORT:-5555}"
+ADB_PAIR_PORT="${ADB_PAIR_PORT:-}"
+ADB_PAIR_CODE="${ADB_PAIR_CODE:-}"
 
 say()  { printf '\033[1;34m[adbw]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[adbw]\033[0m %s\n' "$*"; }
@@ -21,12 +27,27 @@ warn() { printf '\033[1;33m[adbw]\033[0m %s\n' "$*"; }
 # Start daemon (idempotent)
 adb start-server >/dev/null 2>&1 || adb start-daemon >/dev/null 2>&1 || true
 
-# 1) Any live adb device (USB or TCP — robust "<serial><TAB>device" check)?
-if adb devices | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; then
-    say "ADB device present:"
-    adb devices -l
-    say "Wireless ADB stay-on: 'adb tcpip $ADB_PORT'"
-    exit 0
+show_target() {
+  say "ADB target ready:"
+  if [ -n "${ANDROID_SERIAL:-}" ]; then
+    say "Using configured ANDROID_SERIAL (value not printed)."
+  fi
+  phonekit_adb devices | awk 'NR==1 { print; next } { $1="[serial]"; print }'
+}
+
+# 1) Configured or already-attached device
+if phonekit_dev_up; then
+  show_target
+  say "Wireless ADB: use the port shown on the phone. Legacy 'adb tcpip $ADB_PORT' opens an unauthenticated LAN listener."
+  exit 0
+fi
+
+# Optional Android 11+ pairing. adb pair currently requires the code as an argument;
+# clear it from this process immediately afterwards.
+if [ -n "$PHONE_IP" ] && [ -n "$ADB_PAIR_PORT" ] && [ -n "$ADB_PAIR_CODE" ]; then
+  say "Pairing wireless ADB on the configured host/port."
+  adb pair "$PHONE_IP:$ADB_PAIR_PORT" "$ADB_PAIR_CODE" >/dev/null 2>&1 || warn "Wireless pairing failed. Check ADB_PAIR_PORT and the code on the phone."
+  unset ADB_PAIR_CODE
 fi
 
 # 2) Try device on the phone side: Bluetooth first, then plain Wi-Fi.
@@ -38,37 +59,52 @@ elif command -v bluetoothctl >/dev/null; then
   bluetoothctl info "$BT_DEVICE_ADDR" | grep -q "Connected: yes" && BT_OK=1
 fi
 
-try() { # try <label> <ip>
-  if adb connect "$2:$ADB_PORT" 2>&1 | grep -qi 'connected'; then
-    say "Connected to $1 ($2:$ADB_PORT)"
-    adb devices -l
-    return 0
+try() { # try <label> <ip> [port]
+  local port="${3:-$ADB_PORT}"
+  if adb connect "$2:$port" 2>&1 | grep -qi 'connected'; then
+    PHONE_IP="$2"
+    ADB_PORT="$port"
+    if phonekit_dev_up; then
+      say "Connected over $1"
+      show_target
+      return 0
+    fi
   fi
   return 1
 }
 
-# Bluetooth tunnelled IP (assumes the host talking to phone over PANU gets a link-local)
+# Bluetooth PAN peer address, not this laptop's bnep0 address.
 if [ "$BT_OK" = 1 ]; then
-  bt_ip="$(ip -o -4 addr show bnep0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+  bt_ip="$(phonekit_bt_peer_ip || true)"
   [ -n "${bt_ip:-}" ] && try "Bluetooth ($PHONE_NAME)" "$bt_ip" && exit 0
-  # fall back to a common static used by adb-over-bluetooth setups
   try "Bluetooth (manual)" "169.254.0.1" && exit 0
 fi
 
-# Explicit PHONE_IP, then LAN heuristics.
+# Explicit PHONE_IP first.
 if [ -n "$PHONE_IP" ]; then
-  try "Wi-Fi $PHONE_IP" "$PHONE_IP" && exit 0
+  try "Wi-Fi" "$PHONE_IP" && exit 0
 fi
 
-# Plain Wi-Fi on the phone (same LAN). Heuristic for phone's likely last address.
-for host in \
-  "$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7}')" \
-  192.168.1.100 192.168.0.100 192.168.1.10 192.168.1.5
-do
-  [ -n "$host" ] && try "Wi-Fi $host" "$host" && exit 0
-done
+# mDNS services advertised by wireless debugging, when this adb supports it.
+if adb mdns services >/dev/null 2>&1; then
+  while read -r _svc _proto endpoint; do
+    [ -n "${endpoint:-}" ] || continue
+    host="${endpoint%:*}"
+    port="${endpoint##*:}"
+    if [ -z "$host" ] || [ -z "$port" ]; then
+      continue
+    fi
+    try "mDNS" "$host" "$port" && exit 0
+  done < <(adb mdns services 2>/dev/null | awk 'NF >= 3 { print $1, $2, $3 }')
+fi
+
+# LAN neighbors, excluding this laptop's own addresses.
+while read -r host; do
+  [ -n "$host" ] && try "Wi-Fi neighbor" "$host" && exit 0
+done < <(phonekit_lan_candidates)
 
 warn "No ADB target found over USB/Bluetooth/Wi-Fi."
-warn "On the phone, enable Developer options -> ADB/Debug."
-warn "Then either plug in USB, run 'adb tcpip $ADB_PORT', or set PHONE_IP and re-run."
+warn "On the phone, enable Developer options -> Wireless debugging."
+warn "Then plug in USB, set PHONE_IP and ADB_PORT from the phone screen, or pair with ADB_PAIR_PORT / ADB_PAIR_CODE."
+warn "Avoid leaving adb tcpip 5555 open on a shared LAN."
 exit 1

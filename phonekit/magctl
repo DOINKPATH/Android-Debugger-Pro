@@ -17,27 +17,50 @@ if [ -f "$SCRIPT_DIR/env.sh" ]; then
   # shellcheck source=env.sh
   . "$SCRIPT_DIR/env.sh"
 fi
+if [ -f "$SCRIPT_DIR/common.sh" ]; then
+  # shellcheck source=common.sh
+  . "$SCRIPT_DIR/common.sh"
+fi
 
-# requires a live adb device (robust: any "<serial><TAB>device" line)
-dev_up() { adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{found=1} END{exit !found}'; }
-if ! dev_up; then
-  echo "magctl: no adb device attached - run ./adbw first" >&2
+LOCAL_MODE=0
+if phonekit_in_termux; then
+  LOCAL_MODE=1
+elif ! phonekit_require_device "run ./adbw first"; then
   exit 1
 fi
 
 ashell() {
-  if [ -n "${ANDROID_SERIAL:-}" ]; then
-    command adb -s "$ANDROID_SERIAL" shell "$@"
+  if [ "$LOCAL_MODE" = 1 ]; then
+    if [ "$#" -eq 1 ]; then
+      sh -c "$1"
+    else
+      "$@"
+    fi
   else
-    command adb shell "$@"
+    phonekit_adb shell "$@"
+  fi
+}
+
+alist() {
+  if [ "$LOCAL_MODE" = 1 ]; then
+    sh -c "$1"
+  else
+    phonekit_adb shell "$1"
   fi
 }
 
 case "${1:-status}" in
   status)
     echo "== device =="
+    if [ "$LOCAL_MODE" = 1 ]; then
+      echo "mode: termux-local"
+    else
+      echo "mode: adb"
+    fi
     ashell getprop ro.boot.model 2>/dev/null | sed 's/^/model: /'
     ashell getprop ro.boot.product 2>/dev/null | sed 's/^/product: /'
+    ashell getprop ro.build.version.release 2>/dev/null | sed 's/^/android: /'
+    ashell getprop ro.build.version.sdk 2>/dev/null | sed 's/^/sdk: /'
     ashell getprop ro.boot.verifiedbootstate 2>/dev/null | sed 's/^/verified boot: /'
     echo "== magisk present? =="
     PM_OUT="$(ashell pm list packages 2>/dev/null || true)"
@@ -54,11 +77,7 @@ case "${1:-status}" in
     fi
     ;;
   modules)
-    if [ -n "${ANDROID_SERIAL:-}" ]; then
-      command adb -s "$ANDROID_SERIAL" shell 'ls -la /data/adb/modules 2>/dev/null' 2>/dev/null || echo "no modules dir (not rooted yet)"
-    else
-      command adb shell 'ls -la /data/adb/modules 2>/dev/null' 2>/dev/null || echo "no modules dir (not rooted yet)"
-    fi
+    alist 'ls -la /data/adb/modules 2>/dev/null' 2>/dev/null || echo "no modules dir (not rooted yet)"
     ;;
   gotoshell)
     if ashell 'su -c id' 2>/dev/null | grep -q 'uid=0'; then

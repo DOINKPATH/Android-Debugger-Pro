@@ -9,15 +9,17 @@ if [ -f "$SCRIPT_DIR/env.sh" ]; then
   # shellcheck source=env.sh
   . "$SCRIPT_DIR/env.sh"
 fi
-
-if ! adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; then
-  echo "no adb device attached - run ./adbw first" >&2; exit 1
+if [ -f "$SCRIPT_DIR/common.sh" ]; then
+  # shellcheck source=common.sh
+  . "$SCRIPT_DIR/common.sh"
 fi
 
+phonekit_require_device "run ./adbw first" || exit 1
+
 echo ">> granting android.permission.WRITE_SECURE_SETTINGS to com.termux"
-adb shell pm grant com.termux android.permission.WRITE_SECURE_SETTINGS
+phonekit_adb shell pm grant com.termux android.permission.WRITE_SECURE_SETTINGS
 
 echo ">> verify (should print a number, not an error):"
-adb shell settings get global airplane_mode_on
+phonekit_adb shell settings get global airplane_mode_on
 
 echo ">> done. Termux can now toggle radios:  phonesrv dark AIRPLANE=1 / phonesrv airplane-off"

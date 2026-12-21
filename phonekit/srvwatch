@@ -5,7 +5,7 @@
 #
 #   ./srvwatch              # loop forever
 #   ./srvwatch --once       # single check-and-repair pass (cron-friendly)
-#   PHONE_IP=192.168.1.50 ./srvwatch
+#   PHONE_IP=192.0.2.10 ./srvwatch
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,51 +13,86 @@ if [ -f "$SCRIPT_DIR/env.sh" ]; then
   # shellcheck source=env.sh
   . "$SCRIPT_DIR/env.sh"
 fi
+if [ -f "$SCRIPT_DIR/common.sh" ]; then
+  # shellcheck source=common.sh
+  . "$SCRIPT_DIR/common.sh"
+fi
 
 BT_DEVICE_ADDR="${BT_DEVICE_ADDR:-${PHONE_BT_ADDR:-}}"
 PHONE_IP="${PHONE_IP:-}"
 ADB_PORT="${ADB_PORT:-5555}"
 
-LOCAL="${1:-}"; [ "$LOCAL" = "--once" ] && ONCE=1 || ONCE="${ONCE:-0}"
+ONCE=0
+if [ "${1:-}" = "--once" ]; then
+  ONCE=1
+fi
+
 LOG="$HOME/.phonesrv"; mkdir -p "$LOG"; LOG="$LOG/srvwatch.log"
 log(){ printf '[%s] %s\n' "$(date '+%F %T')" "$*" | tee -a "$LOG"; }
 
-dev_up(){ adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; }
-
 repair(){
-  # 1) USB already there?
-  if dev_up; then log 'link: usb device up'; return 0; fi
-  # 2) known TCP target
-  if [ -n "$PHONE_IP" ] && adb connect "$PHONE_IP:$ADB_PORT" 2>&1 | grep -qi connected && dev_up; then
-    log "link: tcp $PHONE_IP:$ADB_PORT reconnected"; return 0
+  if phonekit_dev_up; then log 'link: usb/tcp device up'; return 0; fi
+  if [ -n "$PHONE_IP" ] && adb connect "$PHONE_IP:$ADB_PORT" 2>&1 | grep -qi connected && phonekit_dev_up; then
+    log "link: tcp endpoint reconnected on port $ADB_PORT"; return 0
   fi
-  # 3) bluetooth bridge
   if [ -z "$BT_DEVICE_ADDR" ]; then
     log 'link: BT_DEVICE_ADDR unset; skipping bluetooth reconnect'
   elif command -v bluetoothctl >/dev/null; then
     bluetoothctl connect "$BT_DEVICE_ADDR" >/dev/null 2>&1 || true
     sleep 2
-    bt_ip="$(ip -o -4 addr show bnep0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
-    if [ -n "${bt_ip:-}" ] && adb connect "$bt_ip:$ADB_PORT" 2>&1 | grep -qi connected && dev_up; then
-      log "link: bluetooth $bt_ip reconnected"; return 0
+    bt_ip="$(phonekit_bt_peer_ip || true)"
+    if [ -n "${bt_ip:-}" ] && adb connect "$bt_ip:$ADB_PORT" 2>&1 | grep -qi connected && phonekit_dev_up; then
+      log "link: bluetooth bridge reconnected"; return 0
+    fi
+    if adb connect "169.254.0.1:$ADB_PORT" 2>&1 | grep -qi connected && phonekit_dev_up; then
+      log "link: bluetooth fallback reconnected"; return 0
     fi
   fi
-  # 4) wake the phone screen/termux so adbd serves again (harmless if absent)
-  adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  if adb mdns services >/dev/null 2>&1; then
+    while read -r _svc _proto endpoint; do
+      [ -n "${endpoint:-}" ] || continue
+      if adb connect "$endpoint" 2>&1 | grep -qi connected && phonekit_dev_up; then
+        log "link: mdns endpoint reconnected"; return 0
+      fi
+    done < <(adb mdns services 2>/dev/null | awk 'NF >= 3 { print $3 }')
+  fi
+  while read -r host; do
+    [ -n "$host" ] || continue
+    if adb connect "$host:$ADB_PORT" 2>&1 | grep -qi connected && phonekit_dev_up; then
+      log "link: lan neighbor reconnected"; return 0
+    fi
+  done < <(phonekit_lan_candidates)
+  phonekit_adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
   return 1
 }
 
-tunnel(){ # keep the adb-reverse bridge to Termux sshd
-  adb reverse --list 2>/dev/null | grep -q "tcp:5022" || adb reverse tcp:5022 tcp:8022 >/dev/null 2>&1
+tunnel(){
+  if phonekit_adb forward --list 2>/dev/null | grep -q "tcp:5022"; then
+    return 0
+  fi
+  phonekit_adb forward tcp:5022 tcp:8022 >/dev/null
 }
 
 interval="${SRVWATCH_INTERVAL:-15}"; backoff=1
-log "srvwatch started (interval ${interval}s, phone_ip=${PHONE_IP:-auto})"
+log "srvwatch started (interval ${interval}s, phone_ip=$([ -n "$PHONE_IP" ] && echo set || echo auto))"
 while :; do
   if repair; then
-    backoff=1; tunnel
-    log 'watch: link OK, tunnel ensured'
+    backoff=1
+    if tunnel; then
+      log 'watch: link OK, tunnel ensured'
+    else
+      log 'watch: link OK, tunnel failed'
+      if [ "$ONCE" = 1 ]; then
+        exit 1
+      fi
+      sleep "$interval"
+      continue
+    fi
   else
+    if [ "$ONCE" = 1 ]; then
+      log 'watch: link DOWN - --once exiting'
+      exit 1
+    fi
     log "watch: link DOWN - retry in $((interval * backoff))s"
     sleep $((interval * backoff))
     backoff=$(( backoff < 8 ? backoff * 2 : 8 ))

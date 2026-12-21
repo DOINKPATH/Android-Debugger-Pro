@@ -1,0 +1,5 @@
+# Termux apt sources live under $PREFIX/etc/apt/.
+# Enable extra repos with:
+#   pkg install x11-repo root-repo science-repo game-repo unstable-repo
+# Then inspect:
+#   repos show

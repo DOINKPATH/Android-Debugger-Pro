@@ -1,0 +1,12 @@
+# FreeBSD cannot run natively on this Android/MT6835 device.
+# Keep FreeBSD on a VM or spare box, then reach it from Termux over SSH.
+#
+# Example pkg repo config for a FreeBSD host, not for the phone:
+#   /etc/pkg/FreeBSD.conf
+FreeBSD: {
+  url: "pkg+https://pkg.FreeBSD.org/${ABI}/quarterly",
+  mirror_type: "srv",
+  signature_type: "fingerprints",
+  fingerprints: "/usr/share/keys/pkg",
+  enabled: yes
+}

@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# dbg - laptop-side Android debugger helpers over ADB.
+# Captures land in ./captures (gitignored). Hardware IDs are redacted in saved text.
+#
+#   dbg status
+#   dbg logcat [--package NAME] [--tag TAG] [--lines N] [--save]
+#   dbg bugreport
+#   dbg dumpsys [service]
+#   dbg screenshot [file]
+#   dbg screenrecord [file] [seconds]
+#   dbg pkg <package>
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$SCRIPT_DIR/env.sh" ]; then
+  # shellcheck source=env.sh
+  . "$SCRIPT_DIR/env.sh"
+fi
+if [ -f "$SCRIPT_DIR/common.sh" ]; then
+  # shellcheck source=common.sh
+  . "$SCRIPT_DIR/common.sh"
+fi
+
+usage() {
+  cat <<'EOF'
+usage: dbg {status|logcat|bugreport|dumpsys|screenshot|screenrecord|pkg} ...
+  dbg status
+  dbg logcat [--package NAME] [--tag TAG] [--lines N] [--save]
+  dbg bugreport
+  dbg dumpsys [service]
+  dbg screenshot [file]
+  dbg screenrecord [file] [seconds]
+  dbg pkg <package>
+EOF
+}
+
+need_device() {
+  phonekit_require_device "Run ./adbw first." || exit 1
+}
+
+stamp() { date '+%Y%m%d-%H%M%S'; }
+
+cmd_status() {
+  need_device
+  echo "== link =="
+  if [ -n "${ANDROID_SERIAL:-}" ]; then
+    echo "target: configured ANDROID_SERIAL"
+  else
+    echo "target: default attached device"
+  fi
+  phonekit_adb get-state 2>/dev/null | sed 's/^/adb state: /'
+  echo "== device =="
+  phonekit_adb shell getprop ro.product.model 2>/dev/null | sed 's/^/model: /'
+  phonekit_adb shell getprop ro.build.version.release 2>/dev/null | sed 's/^/android: /'
+  phonekit_adb shell getprop ro.build.version.sdk 2>/dev/null | sed 's/^/sdk: /'
+  echo "== battery =="
+  phonekit_adb shell dumpsys battery 2>/dev/null | awk '/level:|status:|powered:/ { print }'
+  echo "== forward tunnel =="
+  phonekit_adb forward --list 2>/dev/null | awk '{ $1="[serial]"; print }' || echo "(none)"
+  echo "== termux ssh =="
+  if ssh -o BatchMode=yes -o ConnectTimeout=2 -p "${ADB_LOCAL_PORT:-5022}" "$(phonekit_ssh_user "")@127.0.0.1" true 2>/dev/null; then
+    echo "ssh: reachable on localhost:${ADB_LOCAL_PORT:-5022}"
+  else
+    echo "ssh: not reachable (run ./adbr --detach && start Termux sshd)"
+  fi
+}
+
+cmd_logcat() {
+  need_device
+  local package="" tag="" lines="200" save=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --package) package="${2:-}"; shift 2 ;;
+      --tag) tag="${2:-}"; shift 2 ;;
+      --lines) lines="${2:-}"; shift 2 ;;
+      --save) save=1; shift ;;
+      *) echo "unknown logcat option: $1" >&2; exit 1 ;;
+    esac
+  done
+
+  local -a args=(-d -t "$lines")
+  if [ -n "$tag" ]; then
+    args+=("$tag:V" "*:S")
+  fi
+
+  local pid=""
+  if [ -n "$package" ]; then
+    pid="$(phonekit_adb shell pidof -s "$package" 2>/dev/null | tr -d '\r' || true)"
+    if [ -z "$pid" ]; then
+      echo "package is not running: $package" >&2
+      exit 1
+    fi
+    args+=(--pid "$pid")
+  fi
+
+  if [ "$save" = 1 ]; then
+    local out
+    out="$(phonekit_capture_dir)/logcat-$(stamp).txt"
+    phonekit_adb logcat "${args[@]}" | phonekit_redact > "$out"
+    chmod 600 "$out"
+    echo "saved $out"
+  else
+    phonekit_adb logcat "${args[@]}"
+  fi
+}
+
+cmd_bugreport() {
+  need_device
+  local out
+  out="$(phonekit_capture_dir)/bugreport-$(stamp).zip"
+  phonekit_adb bugreport "$out"
+  echo "saved $out"
+}
+
+cmd_dumpsys() {
+  need_device
+  local service="${1:-}"
+  local out
+  out="$(phonekit_capture_dir)/dumpsys-${service:-all}-$(stamp).txt"
+  if [ -n "$service" ]; then
+    phonekit_adb shell dumpsys "$service" | phonekit_redact > "$out"
+  else
+    phonekit_adb shell dumpsys | phonekit_redact > "$out"
+  fi
+  echo "saved $out"
+}
+
+cmd_screenshot() {
+  need_device
+  local out="${1:-$(phonekit_capture_dir)/screenshot-$(stamp).png}"
+  mkdir -p "$(dirname "$out")"
+  phonekit_adb exec-out screencap -p > "$out"
+  chmod 600 "$out"
+  echo "saved $out"
+}
+
+cmd_screenrecord() {
+  need_device
+  local out="${1:-$(phonekit_capture_dir)/screenrecord-$(stamp).mp4}"
+  local seconds="${2:-10}"
+  local remote
+  remote="/sdcard/phonekit-screenrecord-$$-$(stamp).mp4"
+  mkdir -p "$(dirname "$out")"
+  phonekit_adb shell screenrecord --time-limit "$seconds" "$remote"
+  phonekit_adb pull "$remote" "$out" >/dev/null
+  phonekit_adb shell rm -f "$remote" >/dev/null 2>&1 || true
+  chmod 600 "$out"
+  echo "saved $out"
+}
+
+cmd_pkg() {
+  need_device
+  local package="${1:-}"
+  if [ -z "$package" ]; then
+    echo "usage: dbg pkg <package>" >&2
+    exit 1
+  fi
+  echo "== package =="
+  echo "name: $package"
+  phonekit_adb shell dumpsys package "$package" 2>/dev/null | awk '
+    /versionName=/ { print }
+    /versionCode=/ { print }
+    /firstInstallTime=/ { print }
+    /lastUpdateTime=/ { print }
+  ' | phonekit_redact
+  echo "== permissions =="
+  phonekit_adb shell dumpsys package "$package" 2>/dev/null | awk '
+    /requested permissions:/ { show=1; next }
+    /install permissions:/ { show=0 }
+    show && NF { print }
+  '
+  echo "== process =="
+  phonekit_adb shell pidof "$package" 2>/dev/null || echo "(not running)"
+}
+
+case "${1:-}" in
+  status) shift; cmd_status "$@" ;;
+  logcat) shift; cmd_logcat "$@" ;;
+  bugreport) shift; cmd_bugreport "$@" ;;
+  dumpsys) shift; cmd_dumpsys "$@" ;;
+  screenshot) shift; cmd_screenshot "$@" ;;
+  screenrecord) shift; cmd_screenrecord "$@" ;;
+  pkg) shift; cmd_pkg "$@" ;;
+  -h|--help|help) usage; exit 0 ;;
+  "") usage; exit 1 ;;
+  *) usage; exit 1 ;;
+esac
