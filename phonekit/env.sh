@@ -14,7 +14,7 @@
 # Legacy aliases still accepted: ADB_TARGET -> ANDROID_SERIAL, PHONE_BT_ADDR -> BT_DEVICE_ADDR
 
 _phonekit_env_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [ -f "$_phonekit_env_root/.env" ]; then
+if [ "${PHONEKIT_SKIP_DOTENV:-0}" != 1 ] && [ -f "$_phonekit_env_root/.env" ]; then
   _phonekit_allexport=0
   case $- in *a*) _phonekit_allexport=1 ;; esac
   set -a

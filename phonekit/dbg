@@ -85,7 +85,7 @@ cmd_logcat() {
 
   local pid=""
   if [ -n "$package" ]; then
-    pid="$(phonekit_adb shell pidof -s "$package" 2>/dev/null | tr -d '\r')"
+    pid="$(phonekit_adb shell pidof -s "$package" 2>/dev/null | tr -d '\r' || true)"
     if [ -z "$pid" ]; then
       echo "package is not running: $package" >&2
       exit 1

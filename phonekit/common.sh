@@ -98,7 +98,15 @@ phonekit_bt_peer_ip() {
 
 phonekit_redact() {
   # Strip ADB serials, Bluetooth MACs, and wireless endpoints from text.
-  sed -E \
+  local serial_re=""
+  if [ -n "${ANDROID_SERIAL:-}" ]; then
+    serial_re="$(printf '%s' "$ANDROID_SERIAL" | sed 's/[][\\.^$*]/\\&/g')"
+  fi
+  if [ -n "$serial_re" ]; then
+    sed -e "s/${serial_re}/[serial]/g"
+  else
+    cat
+  fi | sed -E \
     -e 's/([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}/[bt-addr]/g' \
     -e 's/\b[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]{2,5}\b/[adb-endpoint]/g' \
     -e 's/\b[A-Za-z0-9._:-]{6,64}\b/[id]/g'
