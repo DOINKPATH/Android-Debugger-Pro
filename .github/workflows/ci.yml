@@ -15,12 +15,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check shell syntax
         run: |
-          find phonekit -type f \( -name '*.sh' -o -perm -111 \) -print0 | xargs -0 -r -n1 bash -n
+          find phonekit tests -type f \( -name '*.sh' -o -perm -111 \) -print0 | xargs -0 -r -n1 bash -n
           bash -n phonekit/env.sh
+          bash -n phonekit/common.sh
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
       - name: Run shellcheck
         run: |
-          cd phonekit
-          shellcheck -x env.sh
-          find . -maxdepth 1 -type f \( -name '*.sh' -o -perm -111 \) -print0 | xargs -0 -r shellcheck -x
+          (
+            cd phonekit
+            shellcheck -x env.sh common.sh
+            find . -maxdepth 1 -type f \( -name '*.sh' -o -perm -111 \) -print0 | xargs -0 -r shellcheck -x
+          )
+          shellcheck -x tests/run.sh tests/fakes/adb
+      - name: Run offline tests
+        run: bash tests/run.sh

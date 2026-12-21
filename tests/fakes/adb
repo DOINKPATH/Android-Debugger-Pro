@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Fake adb for offline phonekit tests.
+set -euo pipefail
+STATE="${PHONEKIT_FAKE_ADB_STATE:-device}"
+SERIAL="${PHONEKIT_FAKE_ADB_SERIAL:-TESTSERIAL01}"
+
+if [ "${1:-}" = "-s" ]; then
+  if [ "${2:-}" != "$SERIAL" ] && [ "${PHONEKIT_FAKE_ADB_STATE:-device}" != "none" ]; then
+    echo "error: device '${2:-}' not found" >&2
+    exit 1
+  fi
+  shift 2 || true
+fi
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  start-server|start-daemon) exit 0 ;;
+  devices)
+    echo "List of devices attached"
+    if [ "$STATE" = "none" ]; then
+      exit 0
+    fi
+    if [ "${1:-}" = "-l" ]; then
+      echo "$SERIAL	$STATE usb:1-1 product:fake model:FakePhone"
+    else
+      echo "$SERIAL	$STATE"
+    fi
+    ;;
+  get-state)
+    if [ "$STATE" = "device" ]; then
+      echo device
+    else
+      echo unknown
+      exit 1
+    fi
+    ;;
+  reverse|forward)
+    state_file="${PHONEKIT_FAKE_ADB_FORWARD_FILE:-${TMPDIR:-/tmp}/phonekit-fake-forward}"
+    if [ "${1:-}" = "--list" ]; then
+      [ -f "$state_file" ] && cat "$state_file"
+      exit 0
+    fi
+    if [ "${1:-}" = "--remove" ]; then
+      rm -f "$state_file"
+      exit 0
+    fi
+    printf '%s tcp:%s tcp:%s\n' "$SERIAL" "${1#tcp:}" "${2#tcp:}" > "$state_file"
+    exit 0
+    ;;
+  connect)
+    if [ "$STATE" = "none" ]; then
+      echo "failed to connect to ${1:-}"
+      exit 1
+    fi
+    echo "connected to ${1:-}"
+    ;;
+  pair)
+    echo "Successfully paired"
+    ;;
+  shell)
+    case "${1:-}" in
+      getprop) echo "fake-prop" ;;
+      pidof) echo "1234" ;;
+      dumpsys) echo "level: 80"; echo "status: 2" ;;
+      *) echo "fake-shell $*" ;;
+    esac
+    ;;
+  logcat) echo "fake-log line" ;;
+  bugreport) echo "fake-bugreport" > "${1:-/tmp/fake-bugreport.zip}" ;;
+  exec-out) printf 'PNG' ;;
+  pull) exit 0 ;;
+  mdns)
+    echo "List of discovered mdns services"
+    ;;
+  *)
+    exit 0
+    ;;
+esac

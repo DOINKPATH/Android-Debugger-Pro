@@ -2,3 +2,8 @@
 .env
 .env.local
 .env.*.local
+
+# Debugger captures and local firmware staging
+captures/
+phonekit/config/firmware.env
+*.log

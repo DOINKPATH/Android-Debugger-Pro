@@ -24,18 +24,32 @@ cp .env.example .env
 
 Laptop-side scripts load `.env` automatically. `adb` also honors `ANDROID_SERIAL` once it is exported. Leave `ANDROID_SERIAL` unset when only one device is attached. Set `BT_DEVICE_ADDR` before using Bluetooth reconnect; if it is unset, `./adbw` and `./srvwatch` skip Bluetooth and continue with USB / Wi-Fi.
 
-**USB (current):** start the daemon with `adb start-server` (listens on :5037), then confirm the phone with `adb devices -l`. If more than one device is attached, set `ANDROID_SERIAL` to the serial shown in that list.
+**USB (current):** start the daemon with `adb start-server` (listens on :5037), then confirm the phone with `adb devices -l`. If more than one device is attached, set `ANDROID_SERIAL` to the serial shown in that list. `./adbw` succeeds only when that configured device is in `device` state.
 
 **Wireless (recommended over the USB link):**
 ```bash
-adb tcpip 5555           # phone listens for TCP ADB on :5555
-./adbw                   # helper: tries USB, Bluetooth (bnep0 / 169.254.0.1), then Wi-Fi heuristics
-adb devices -l           # expect a tcp: connection
-adb -s <ip>:5555 shell uname -a
+# Android 11+: Developer options -> Wireless debugging
+# Use the IP, pairing port/code, and connect port shown on the phone.
+# Put PHONE_IP, ADB_PORT, and optionally ADB_PAIR_PORT / ADB_PAIR_CODE in .env
+./adbw                   # USB, then Bluetooth, then PHONE_IP / mDNS / LAN neighbors
+./status                 # link, battery, reverse tunnel, Termux SSH
+adb shell uname -a
 ```
-Wireless requires Developer options → `ADB/Debug` → wireless ADB on the phone.
+Legacy `adb tcpip 5555` still works, but it leaves an unauthenticated ADB listener on the LAN. Prefer the Wireless debugging port shown on the phone, and do not leave `:5555` open on a shared network.
 
-**Bluetooth:** set `BT_DEVICE_ADDR` in `.env` (or export it) and keep `ADB_PORT=5555`. Optional `adb-bt` / `adb-wifi` aliases can read the same variables.
+**Bluetooth:** set `BT_DEVICE_ADDR` in `.env` (or export it). Optional `adb-bt` / `adb-wifi` aliases can read the same variables.
+
+**Debugger helpers `[LIVE]`:**
+```bash
+./dbg status
+./dbg logcat --package com.termux --lines 200 --save
+./dbg dumpsys battery
+./dbg bugreport
+./dbg screenshot
+./dbg screenrecord ./captures/demo.mp4 8
+./dbg pkg com.termux
+```
+Saved captures go under `captures/` and are gitignored.
 
 ---
 
@@ -61,11 +75,12 @@ Or run the bundled one-shot: `bash setup-termux.sh` (installs the above + ssh ke
 
 **Create the tunnel (laptop):**
 ```bash
-./adbr                 # binds 127.0.0.1:5022 -> phone Termux sshd :8022 (adb reverse tcp:5022 tcp:8022)
+./adbr                 # foreground forward tunnel: 127.0.0.1:5022 -> Termux sshd :8022; Ctrl-C removes it
+./adbr --detach        # create the mapping and return
 ```
 **Login (laptop → phone):**
 ```bash
-./ssh2termux           # auto-spawns the tunnel, then: ssh -p 5022 termux@127.0.0.1
+./ssh2termux           # auto-spawns the tunnel, then: ssh -p 5022 "$TERMUX_SSH_USER"@127.0.0.1
 ```
 
 **Phone → laptop (both ways):** add your laptop key to Termux, and Termux's pubkey to laptop `~/.ssh/authorized_keys`:
@@ -113,7 +128,7 @@ When you choose to proceed (not now):
 
 Safe laptop-driven update pipeline (once rooted):
 ```bash
-# 1. Fetch T704V firmware/OTA from TCL (repo/URL kept in phonekit/config)
+# 1. Fetch T704V firmware/OTA from TCL (local staging notes in phonekit/config/firmware.env.example)
 # 2. Extract the boot image:
 #      cp <fw>/init_boot.img.img  ./  (or the A/B slot image the OTA ships)
 # 3. Magisk-patch (post-unlock) then flash:
@@ -143,7 +158,7 @@ Kali on the Pi is separate ARM work (`rpi-imager`/`kali-arm`). The Pi isn't in t
 
 ## 9. Rollback / uninstall / safety
 
-- Undo the tunnel: Ctrl-C on `adbr`; `adb reverse --remove tcp:5022`; `adb disconnect --all`.
+- Undo the tunnel: Ctrl-C on `adbr` (this removes the forward mapping); or `adb forward --remove tcp:5022`; `adb disconnect --all`.
 - Termux uninstall: phone Settings → Apps → Termux → Uninstall (wipes its data dir).
 - Any post-unlock flash revert: always re-flash the *other* (healthy) slot, then `fastboot reboot`.
 
@@ -169,7 +184,7 @@ Kali on the Pi is separate ARM work (`rpi-imager`/`kali-arm`). The Pi isn't in t
 
 ## 11. Full dev stack on the phone `[LIVE]` — languages, SDKs, JDKs, toolchains
 
-`setup-termux.sh` provisions (flags: `NDK=1`, `JDK=21`, `ML=1`, `DEBIAN=1`, `SKIP_HEAVY=1`):
+`setup-termux.sh` provisions (flags: `NDK=1`, `JDK=21`, `ML=1`, `DEBIAN=1`, `SKIP_HEAVY=1` skips upgrade/JDK/NDK/ML/extra languages):
 
 | Layer | Packages |
 |---|---|
@@ -196,9 +211,9 @@ Run inside Termux. Modes:
 - **`phonesrv status`** — uptime, listeners, tmux, battery, toolchain versions, radio state.
 - **`phonesrv airplane-off`** — restores radios after DARK.
 
-**Laptop-side resilience — `srvwatch`** `[LIVE]`: loop that repairs the ADB link (USB → `PHONE_IP:5555` → Bluetooth bnep0), re-establishes the `adb reverse` tunnel, exponential backoff on loss (`SRVWATCH_INTERVAL=15`, `PHONE_IP=x.x.x.x ./srvwatch`, `--once` for cron). Pair `srvwatch` (laptop) + `phonesrv watch` (phone) = connection-loss-proof stack.
+**Laptop-side resilience — `srvwatch`** `[LIVE]`: loop that repairs the ADB link (USB → `PHONE_IP` → Bluetooth PAN peer → mDNS / LAN neighbors), re-establishes the `adb forward` tunnel, exponential backoff on loss (`SRVWATCH_INTERVAL=15`, `PHONE_IP=x.x.x.x ./srvwatch`, `--once` for cron). Pair `srvwatch` (laptop) + `phonesrv watch` (phone) = connection-loss-proof stack.
 
-**Boot persistence:** `kali-boot` in `~/.termux/boot/` (Termux:Boot add-on) auto-starts sshd + tmux Kali on phone boot.
+**Boot persistence:** copy `kali-boot` to `~/.termux/boot/kali-boot` (Termux:Boot add-on) to auto-start sshd + tmux Kali on phone boot.
 
 ---
 
