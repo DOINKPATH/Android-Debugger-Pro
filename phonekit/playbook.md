@@ -15,7 +15,16 @@ Every real action has a badge. **`[LIVE]`** = usable today; **`[POST-UNLOCK]`** 
 
 ## 1. ADB control plane `[LIVE]`
 
-**USB (current):** the phone already appears (device id `HUDA7XMZWCROIRJN`, state `device usb:1-1`). Start the daemon: `adb start-server` (running at :5037).
+**Device identifiers:** keep the phone's ADB serial and Bluetooth address in a local `.env` (gitignored). Copy the template and fill in placeholders with your own values:
+
+```bash
+cp .env.example .env
+# edit .env: ANDROID_SERIAL, BT_DEVICE_ADDR, optional PHONE_IP / ADB_PORT
+```
+
+Laptop-side scripts load `.env` automatically. `adb` also honors `ANDROID_SERIAL` once it is exported. Leave `ANDROID_SERIAL` unset when only one device is attached. Set `BT_DEVICE_ADDR` before using Bluetooth reconnect; if it is unset, `./adbw` and `./srvwatch` skip Bluetooth and continue with USB / Wi-Fi.
+
+**USB (current):** start the daemon with `adb start-server` (listens on :5037), then confirm the phone with `adb devices -l`. If more than one device is attached, set `ANDROID_SERIAL` to the serial shown in that list.
 
 **Wireless (recommended over the USB link):**
 ```bash
@@ -26,8 +35,7 @@ adb -s <ip>:5555 shell uname -a
 ```
 Wireless requires Developer options → `ADB/Debug` → wireless ADB on the phone.
 
-**Bluetooth (helper read from ~/.zshrc):**
-`PHONE_BT_ADDR=BC:94:24:32:E8:43`, `ADB_PORT=5555`; `adb-bt` / `adb-wifi` aliases exist.
+**Bluetooth:** set `BT_DEVICE_ADDR` in `.env` (or export it) and keep `ADB_PORT=5555`. Optional `adb-bt` / `adb-wifi` aliases can read the same variables.
 
 ---
 

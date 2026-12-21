@@ -12,6 +12,12 @@
 # NOTE: `adb pm ...` is a native adb subcommand, while `adb shell <cmd>` runs a
 # remote command. Keep them separate - do not wrap both through one helper.
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$SCRIPT_DIR/env.sh" ]; then
+  # shellcheck source=env.sh
+  . "$SCRIPT_DIR/env.sh"
+fi
+
 # requires a live adb device (robust: any "<serial><TAB>device" line)
 dev_up() { adb devices 2>/dev/null | awk 'NR>1 && $2=="device"{found=1} END{exit !found}'; }
 if ! dev_up; then
@@ -20,8 +26,8 @@ if ! dev_up; then
 fi
 
 ashell() {
-  if [ -n "${ADB_TARGET:-}" ]; then
-    command adb -s "$ADB_TARGET" shell "$@"
+  if [ -n "${ANDROID_SERIAL:-}" ]; then
+    command adb -s "$ANDROID_SERIAL" shell "$@"
   else
     command adb shell "$@"
   fi
@@ -48,8 +54,8 @@ case "${1:-status}" in
     fi
     ;;
   modules)
-    if [ -n "${ADB_TARGET:-}" ]; then
-      command adb -s "$ADB_TARGET" shell 'ls -la /data/adb/modules 2>/dev/null' 2>/dev/null || echo "no modules dir (not rooted yet)"
+    if [ -n "${ANDROID_SERIAL:-}" ]; then
+      command adb -s "$ANDROID_SERIAL" shell 'ls -la /data/adb/modules 2>/dev/null' 2>/dev/null || echo "no modules dir (not rooted yet)"
     else
       command adb shell 'ls -la /data/adb/modules 2>/dev/null' 2>/dev/null || echo "no modules dir (not rooted yet)"
     fi

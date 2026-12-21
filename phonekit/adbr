@@ -4,6 +4,12 @@
 #   usage: adbr [local_port] [termux_port]   defaults: 5022 -> 8022
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$SCRIPT_DIR/env.sh" ]; then
+  # shellcheck source=env.sh
+  . "$SCRIPT_DIR/env.sh"
+fi
+
 LOCAL="${1:-5022}"
 TERMUX="${2:-8022}"
 
